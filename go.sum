@@ -1,0 +1,14 @@
+github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
+github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
+github.com/shinkar94/goaudio v0.1.0 h1:RAPFpI2BxzxdW4qqm7DgAHB5sghODBz3emMdPkkPz4I=
+github.com/shinkar94/goaudio v0.1.0/go.mod h1:vi6XT1GZ2knj+YTGakSjoXE+kYyRXoF7hWIgDKPfdKE=
+github.com/shinkar94/godesktopdup v0.4.0 h1:AliTLuT2u5XAClWub7tN4dffxvq+9YopQ1s5f15OCBw=
+github.com/shinkar94/godesktopdup v0.4.0/go.mod h1:uOdi0M4b2ntakO1T8aTm/T/fbIZRuu4NTKGWTjhKCrw=
+github.com/shinkar94/goencode v0.6.0 h1:E346Y4gh0WXYm/m9zCExLL0lCMjphevqZ57T+tPWJs0=
+github.com/shinkar94/goencode v0.6.0/go.mod h1:gwHx3FPfCwfQtyBvrzK2FscsJG39TNiBkuloYOADOYA=
+github.com/shinkar94/goframeproc v0.8.1 h1:p/WLCK3HPaMMLOkGKfcW4jtOfNiIZfrK5akRIfZTatw=
+github.com/shinkar94/goframeproc v0.8.1/go.mod h1:viLnMSgQ/D27Q11WeOZ4k395WbUZwGUElL4a+BDc11I=
+github.com/shinkar94/gogdidesktop v0.1.1 h1:LSVqE+Otp6p+49pBMTBK0JUMFBw4PD25wLLuPXo4QcM=
+github.com/shinkar94/gogdidesktop v0.1.1/go.mod h1:Ao9pQrWBoi4KJEoX4exakPbAdyL0a6nTQ1wqA5M2wMc=
+golang.org/x/sys v0.30.0 h1:QjkSwP/36a20jFYWkSue1YwXzLmsV5Gfq7Eiy72C1uc=
+golang.org/x/sys v0.30.0/go.mod h1:/VUhepiaJMQUp4+oa/7Zr1D23ma6VTLIYjOOTFZPUcA=
