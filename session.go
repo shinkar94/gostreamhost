@@ -264,7 +264,10 @@ tickLoop:
 				for _, p := range batch {
 					if err := transport.SendFrame(p.Data, p.Keyframe, p.PTS); err != nil {
 						log.Printf("[gostreamhost monitor %d] frame send failed: %v", h.cfg.MonitorIndex, err)
-						h.stats.recordError()
+						// A send failure after Stop is the shutdown race, not an error.
+						if h.running.Load() {
+							h.stats.recordError()
+						}
 						frameCounter++
 						continue tickLoop
 					}
@@ -288,7 +291,10 @@ tickLoop:
 				sendMs = float64(time.Since(sendStart).Microseconds()) / 1000.0
 				if sendErr != nil {
 					log.Printf("[gostreamhost monitor %d] raw frame send failed: %v", h.cfg.MonitorIndex, sendErr)
-					h.stats.recordError()
+					// A send failure after Stop is the shutdown race, not an error.
+					if h.running.Load() {
+						h.stats.recordError()
+					}
 					frameCounter++
 					continue
 				}

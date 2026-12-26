@@ -2,8 +2,11 @@ package gostreamhost
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/shinkar94/goencode"
 )
 
 // TestStopIdempotentAndReleaseOnce: Stop only signals; the source is released exactly once.
@@ -121,6 +124,87 @@ type panicStatsTransport struct {
 
 func (p *panicStatsTransport) Stats() TransportStats {
 	panic("stats exploded")
+}
+
+// gatedTransport parks the first send until the gate opens: the test Stops the host while the
+// tick is blocked inside Send, then lets the send fail on the just-closed transport (the
+// shutdown race, made deterministic by channel ordering).
+type gatedTransport struct {
+	*fakeTransport
+	enter    chan struct{} // one token per Send entry
+	gate     chan struct{} // closed by open()
+	openOnce sync.Once
+}
+
+func (g *gatedTransport) park() {
+	select {
+	case g.enter <- struct{}{}:
+	default:
+	}
+	<-g.gate
+}
+
+func (g *gatedTransport) open() {
+	g.openOnce.Do(func() { close(g.gate) })
+}
+
+func (g *gatedTransport) SendFrame(frame []byte, key bool, pts int64) error {
+	g.park()
+	return g.fakeTransport.SendFrame(frame, key, pts)
+}
+
+func (g *gatedTransport) SendRawFrame(rgba []byte, w, h int) error {
+	g.park()
+	return g.fakeTransport.SendRawFrame(rgba, w, h)
+}
+
+// TestRawSendFailureAfterStopNotCounted: a raw-wire send failure after Stop is the shutdown
+// race - still logged, but not counted as an error.
+func TestRawSendFailureAfterStopNotCounted(t *testing.T) {
+	fc := newFakeCapture()
+	gt := &gatedTransport{fakeTransport: &fakeTransport{clients: 1}, enter: make(chan struct{}, 8), gate: make(chan struct{})}
+	h := startFakeHost(t, Config{}, fc, gt, &fakeEncoderFactory{})
+	t.Cleanup(gt.open)
+
+	select {
+	case <-gt.enter:
+	case <-time.After(5 * time.Second):
+		t.Fatal("loop never reached SendRawFrame")
+	}
+
+	h.Stop()
+	gt.open() // let the parked send fail on the closed transport
+
+	waitFor(t, 5*time.Second, func() bool { return fc.releases.Load() >= 1 }, "loop exited after the post-Stop send failure")
+	if snap := h.Stats(); snap.Errors != 0 {
+		t.Errorf("Stats().Errors = %d, want 0 (post-Stop send failure is not an error)", snap.Errors)
+	}
+}
+
+// TestH264SendFailureAfterStopNotCounted: the same shutdown race on the H264 SendFrame wire.
+func TestH264SendFailureAfterStopNotCounted(t *testing.T) {
+	fc := newFakeCapture()
+	gt := &gatedTransport{fakeTransport: &fakeTransport{clients: 1}, enter: make(chan struct{}, 8), gate: make(chan struct{})}
+	enc := &fakeEncoder{backend: "software", steps: []fakeEncodeStep{
+		{pkts: []goencode.Packet{{Data: []byte("k"), Keyframe: true}}},
+	}}
+	h := startFakeHost(t, Config{H264: true, EncoderBackend: "software", Resolution: "original"}, fc, gt,
+		&fakeEncoderFactory{encoders: []*fakeEncoder{enc}})
+	t.Cleanup(gt.open)
+
+	select {
+	case <-gt.enter:
+	case <-time.After(5 * time.Second):
+		t.Fatal("loop never reached SendFrame")
+	}
+
+	h.Stop()
+	gt.open() // let the parked send fail on the closed transport
+
+	waitFor(t, 5*time.Second, func() bool { return fc.releases.Load() >= 1 }, "loop exited after the post-Stop send failure")
+	if snap := h.Stats(); snap.Errors != 0 {
+		t.Errorf("Stats().Errors = %d, want 0 (post-Stop send failure is not an error)", snap.Errors)
+	}
 }
 
 // TestStartTwiceRejected: a running host refuses Start.
