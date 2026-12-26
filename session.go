@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"log"
+	"runtime/debug"
 	"time"
 
 	"github.com/shinkar94/goencode"
@@ -72,9 +73,12 @@ func (h *Host) releaseCaptureSource() {
 
 // run is the capture loop.
 func (h *Host) run() {
+	// Outer recover: a loop panic counts as an error and logs its stack.
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("[gostreamhost monitor %d] panic in stream: %v", h.cfg.MonitorIndex, r)
+			log.Printf("[gostreamhost monitor %d] stack: %s", h.cfg.MonitorIndex, debug.Stack())
+			h.stats.recordError()
 		}
 		h.Stop()
 	}()

@@ -58,6 +58,25 @@ func TestPanicInCaptureReleasesOnceAndStops(t *testing.T) {
 	}
 }
 
+// TestPanicOutsideCaptureCountsError: a loop panic escaping the capture recover hits the outer
+// recover, stops the run and still reports Errors >= 1.
+func TestPanicOutsideCaptureCountsError(t *testing.T) {
+	fc := newFakeCapture()
+	tr := &panicStatsTransport{fakeTransport: &fakeTransport{clients: 1}}
+	h := startFakeHost(t, Config{}, fc, tr, &fakeEncoderFactory{})
+
+	waitFor(t, 5*time.Second, func() bool { return !h.running.Load() }, "outer recover stopped the loop after the panic")
+	waitFor(t, 5*time.Second, func() bool { return fc.releases.Load() >= 1 }, "source released")
+
+	if snap := h.Stats(); snap.Errors < 1 {
+		t.Errorf("Stats().Errors = %d, want >= 1 after a panic-stopped run", snap.Errors)
+	}
+	h.Stop()
+	if got := fc.releases.Load(); got != 1 {
+		t.Fatalf("Release calls after double-Stop = %d, want 1", got)
+	}
+}
+
 // TestPanicInReleaseStillReleasesExactlyOnce: a panicking Release still releases exactly once.
 func TestPanicInReleaseStillReleasesExactlyOnce(t *testing.T) {
 	fc := newFakeCapture()
@@ -93,6 +112,15 @@ type panicRelease struct {
 
 func (p *panicRelease) Release() {
 	p.hook()
+}
+
+// panicStatsTransport panics in Stats: that call sits outside the capture recover in the loop.
+type panicStatsTransport struct {
+	*fakeTransport
+}
+
+func (p *panicStatsTransport) Stats() TransportStats {
+	panic("stats exploded")
 }
 
 // TestStartTwiceRejected: a running host refuses Start.
