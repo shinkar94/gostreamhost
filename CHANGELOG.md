@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## v0.1.0 - 2026-12-25 (local only; tag and push await owner go-ahead after lab validation)
+## v0.1.0 - 2026-12-25
 
 ### Added
 
