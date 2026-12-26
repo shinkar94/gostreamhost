@@ -6,7 +6,7 @@ require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/shinkar94/goaudio v0.1.0
 	github.com/shinkar94/godesktopdup v0.4.0
-	github.com/shinkar94/goencode v0.6.0
+	github.com/shinkar94/goencode v0.6.1
 	github.com/shinkar94/goframeproc v0.8.1
 	github.com/shinkar94/gogdidesktop v0.1.1
 )

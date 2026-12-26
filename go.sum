@@ -6,6 +6,8 @@ github.com/shinkar94/godesktopdup v0.4.0 h1:AliTLuT2u5XAClWub7tN4dffxvq+9YopQ1s5
 github.com/shinkar94/godesktopdup v0.4.0/go.mod h1:uOdi0M4b2ntakO1T8aTm/T/fbIZRuu4NTKGWTjhKCrw=
 github.com/shinkar94/goencode v0.6.0 h1:E346Y4gh0WXYm/m9zCExLL0lCMjphevqZ57T+tPWJs0=
 github.com/shinkar94/goencode v0.6.0/go.mod h1:gwHx3FPfCwfQtyBvrzK2FscsJG39TNiBkuloYOADOYA=
+github.com/shinkar94/goencode v0.6.1 h1:U+SrqQ/8z5fXAhbtM00KAqrBwVW3RshFpj9dHtRHgWE=
+github.com/shinkar94/goencode v0.6.1/go.mod h1:gwHx3FPfCwfQtyBvrzK2FscsJG39TNiBkuloYOADOYA=
 github.com/shinkar94/goframeproc v0.8.1 h1:p/WLCK3HPaMMLOkGKfcW4jtOfNiIZfrK5akRIfZTatw=
 github.com/shinkar94/goframeproc v0.8.1/go.mod h1:viLnMSgQ/D27Q11WeOZ4k395WbUZwGUElL4a+BDc11I=
 github.com/shinkar94/gogdidesktop v0.1.1 h1:LSVqE+Otp6p+49pBMTBK0JUMFBw4PD25wLLuPXo4QcM=
