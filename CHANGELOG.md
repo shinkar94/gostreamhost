@@ -2,9 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## Unreleased
-
-Local working-tree state on top of v0.1.0; not released, not tagged.
+## v0.2.0 (2026-12-27)
 
 ### Added
 
