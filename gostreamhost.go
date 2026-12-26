@@ -47,7 +47,10 @@ var (
 	defaultStreamTransport   = "auto"
 	errHostAlreadyRunning    = errors.New("gostreamhost: host is already running")
 	errHostAlreadyStopped    = errors.New("gostreamhost: host is already stopped (one Start per Host lifetime)")
+	errHostNotRunning        = errors.New("gostreamhost: host is not running")
+	errSettingsPending       = errors.New("gostreamhost: a previous settings update is still pending")
 	errTransportNotSupported = errors.New("gostreamhost: transport is not supported in v0.1.0 (ws only)")
+	errSettingsFixedField    = "monitorIndex/transport are fixed per Host in v0.1.0; create a new Host"
 )
 
 func normalizeConfig(cfg Config) (Config, error) {
@@ -102,6 +105,10 @@ type Host struct {
 	stopped atomic.Bool
 	// stopChan is created under h.mu before Start becomes observable to Stop.
 	stopChan chan struct{}
+	// settingsChan carries hot-updatable settings to the capture loop; the
+	// same single-make-site discipline as stopChan (created once in Start
+	// under h.mu before the running CAS).
+	settingsChan chan Config
 
 	srcMu          sync.Mutex
 	src            captureSource
@@ -151,6 +158,7 @@ func (h *Host) Start() error {
 		return errHostAlreadyRunning
 	}
 	h.stopChan = make(chan struct{})
+	h.settingsChan = make(chan Config, 1)
 	h.mu.Unlock()
 
 	if !h.running.CompareAndSwap(false, true) {
@@ -244,4 +252,54 @@ func (h *Host) ServeWS(w http.ResponseWriter, r *http.Request) {
 		wsTr = newWSTransport(h.cfg.MonitorIndex)
 	}
 	wsTr.serveWS(h.running.Load(), w, r)
+}
+
+// UpdateSettings pushes hot-reloadable settings onto a running host: FPS,
+// Resolution, ResizeMode, PerformanceMode, CaptureBackend, CaptureCursor,
+// H264 and EncoderBackend apply live; MonitorIndex and Transport are fixed
+// per Host. The config is validated like New before any state change, an
+// equal config is a no-op, and one update may wait in the queue while a
+// previous one is still being applied (errSettingsPending).
+func (h *Host) UpdateSettings(cfg Config) error {
+	cfg, err := normalizeConfig(cfg)
+	if err != nil {
+		return err
+	}
+	if cfg.MonitorIndex != h.cfg.MonitorIndex {
+		return fmt.Errorf("monitorIndex %d does not match the host monitor %d: %s", cfg.MonitorIndex, h.cfg.MonitorIndex, errSettingsFixedField)
+	}
+	wantTransport, _ := selectTransport(h.cfg.Transport)
+	gotTransport, _ := selectTransport(cfg.Transport)
+	if wantTransport != gotTransport {
+		return fmt.Errorf("transport %q does not match the host transport %q: %s", cfg.Transport, h.cfg.Transport, errSettingsFixedField)
+	}
+	if h.stopped.Load() {
+		return errHostAlreadyStopped
+	}
+	if !h.running.Load() {
+		return errHostNotRunning
+	}
+	if h.stats.currentSettings() == cfg {
+		return nil
+	}
+
+	h.mu.Lock()
+	sc := h.settingsChan
+	h.mu.Unlock()
+	if sc == nil {
+		return errHostNotRunning
+	}
+	select {
+	case sc <- cfg:
+		return nil
+	default:
+		return errSettingsPending
+	}
+}
+
+// Dims returns the current capture geometry (width, height); 0, 0 before Start.
+func (h *Host) Dims() (int, int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.width, h.height
 }

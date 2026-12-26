@@ -55,12 +55,33 @@ defer h.StopAudio()
 
 snap := h.Stats()            // rolling per-frame snapshot (JSON-ready)
 audio := h.AudioStats()      // audio counters (JSON-ready)
+w, hgt := h.Dims()           // current capture geometry
+
+// live settings update on a running host (see below)
+err = h.UpdateSettings(gostreamhost.Config{FPS: 30, CaptureBackend: "gdi"})
 ```
 
 A Host serves exactly one monitor for exactly one `Start()` lifetime;
 `Stop()` is idempotent and the capture source is released exactly once on
 every exit path, including panics inside the loop. A failed Start may be
 retried on the same Host.
+
+## Settings hot-update
+
+`UpdateSettings(cfg)` pushes hot-reloadable settings onto a running host.
+The config is normalized and validated exactly like `New` before any state
+change. **Hot** fields: `FPS`, `Resolution`, `ResizeMode`,
+`PerformanceMode`, `CaptureBackend` (live source rebuild with the old
+source released first and the previous backend restored on failure),
+`CaptureCursor`, `H264` (a flip clears an honest encoder block and resets
+the GOP replay ring), `EncoderBackend` (re-arms the one-shot auto
+fallback; a block is only lifted by an H264 flip). **Start-only** fields:
+`MonitorIndex` and `Transport` — a mismatch returns a named error; create
+a new Host instead. An equal config is a no-op; one update may wait in the
+queue while a previous one is still being applied, a further push returns
+`errSettingsPending`. Updates on a never-started host return
+`errHostNotRunning`, after `Stop` the existing `errHostAlreadyStopped`.
+`Dims()` reports the current capture geometry (width, height).
 
 ## Deployment notes
 
@@ -150,9 +171,8 @@ WebTransport/WebRTC transports, the zero-copy GPU texture path
 (goencode v0.5.0 + godesktopdup v0.4.0), input injection, the SIMD resize
 knobs (`SIMD`, `FixedRatio32`, `FixedRatio21` — the scalar channel swap
 covers the H264 target-size path), PSNR quality measurement
-(`MeasureQuality`, `psnr`/`psnrAvg` snapshot fields), the process CPU
-sampler (`cpuPercent`), and settings hot-update (the capture loop owns
-one fixed `Config` per Host lifetime).
+(`MeasureQuality`, `psnr`/`psnrAvg` snapshot fields) and the process CPU
+sampler (`cpuPercent`).
 
 ## Dependencies
 
@@ -161,7 +181,7 @@ Released tags only:
 - `github.com/gorilla/websocket` v1.5.3
 - `github.com/shinkar94/goaudio` v0.1.0
 - `github.com/shinkar94/godesktopdup` v0.4.0
-- `github.com/shinkar94/goencode` v0.6.0
+- `github.com/shinkar94/goencode` v0.6.1
 - `github.com/shinkar94/goframeproc` v0.8.1
 - `github.com/shinkar94/gogdidesktop` v0.1.1
 - `golang.org/x/sys` v0.30.0 (indirect)
@@ -172,7 +192,10 @@ The plain suite runs on deterministic fakes (no desktop, no Media
 Foundation, no WASAPI) and pins: the three golden wire vectors, frame
 routing / keyframe flag / PTS monotonicity / warm-up stats, the GOP ring
 (reset, cap-512, replay order), the degrade paths, stop discipline
-(CAS idempotence, release-exactly-once incl. panic paths), rolling stats
+(CAS idempotence, release-exactly-once incl. panic paths), settings
+hot-update (validation/state gating/pending queue, backend switch with
+restore-on-failure and stop-on-double-failure, H264 flip fresh chance,
+A1 re-arm, single settingsChan make site), rolling stats
 (ring averages, idle zeroing, JSON contract minus
 `psnr`/`psnrAvg`/`cpuPercent`), the audio hub contract and an end-to-end
 WebSocket flow over `httptest` with real gorilla clients.

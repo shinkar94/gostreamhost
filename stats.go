@@ -87,6 +87,18 @@ func newStreamStats(cfg Config) *streamStats {
 	}
 }
 
+func (st *streamStats) currentSettings() Config {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.settings
+}
+
+func (st *streamStats) setSettings(cfg Config) {
+	st.mu.Lock()
+	st.settings = cfg
+	st.mu.Unlock()
+}
+
 // reset clears the ring, FPS window and last-frame tail; lifetime totals survive (pinned by tests).
 func (st *streamStats) reset() {
 	st.mu.Lock()

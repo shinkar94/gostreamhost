@@ -2,6 +2,36 @@
 
 All notable changes to this project are documented in this file.
 
+## Unreleased
+
+Local working-tree state on top of v0.1.0; not released, not tagged.
+
+### Added
+
+- `Host.UpdateSettings(cfg Config) error`: settings hot-update on a running
+  host. Hot fields: FPS, Resolution, ResizeMode, PerformanceMode,
+  CaptureBackend (live source rebuild — old source released before the new
+  one is built, previous backend restored on failure, honest stop when both
+  fail), CaptureCursor, H264 (flip clears an honest block and resets the GOP
+  replay ring), EncoderBackend (re-arms the one-shot A1 auto fallback; a
+  block is only lifted by an H264 flip). Start-only fields: MonitorIndex and
+  Transport (named fixed-field error). Validation mirrors `New` before any
+  state change; an equal config is a no-op; the update queue holds one
+  pending update (`errSettingsPending`); never-started hosts answer
+  `errHostNotRunning`, stopped hosts `errHostAlreadyStopped`. The update
+  channel copies the stopChan single-make-site discipline (created once in
+  `Start` under `h.mu` before the running CAS; pinned by a source-scan test).
+- `Host.Dims() (width, height int)`: the current capture geometry; all
+  post-Start geometry writes and external reads go under the host mutex.
+- Deterministic fake-based hot-update tests: validation/state/pending
+  gating, equal-config fast path, backend switch success / restore-on-
+  failure / both-fail-stop, H264 flip fresh chance, A1 re-arm, block kept
+  on EncoderBackend change, setSettings+reset observability in Stats().
+
+### Changed
+
+- `github.com/shinkar94/goencode` v0.6.0 -> v0.6.1.
+
 ## v0.1.0 - 2026-12-25
 
 ### Added

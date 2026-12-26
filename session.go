@@ -13,21 +13,21 @@ import (
 	"github.com/shinkar94/goframeproc/pkg/resize"
 )
 
-func (h *Host) toCompressionOptions() frameproc.CompressionOptions {
+func toCompressionOptions(cfg Config) frameproc.CompressionOptions {
 	mode := resize.Nearest
-	if h.cfg.ResizeMode == "bilinear" {
+	if cfg.ResizeMode == "bilinear" {
 		mode = resize.Bilinear
 	}
-	if h.cfg.ResizeMode == "box" {
+	if cfg.ResizeMode == "box" {
 		mode = resize.Box
 	}
 	return frameproc.CompressionOptions{
 		OutputFormat:    "RGBA",
 		InputFormat:     "BGRA",
 		Quality:         80, // reserved for future WebP compression
-		Resolution:      constants.ResolutionPreset(h.cfg.Resolution),
+		Resolution:      constants.ResolutionPreset(cfg.Resolution),
 		Mode:            mode,
-		PerformanceMode: h.cfg.PerformanceMode,
+		PerformanceMode: cfg.PerformanceMode,
 	}
 }
 
@@ -46,6 +46,13 @@ func (h *Host) currentSource() captureSource {
 	h.srcMu.Lock()
 	defer h.srcMu.Unlock()
 	return h.src
+}
+
+// currentCaptureBackend returns the backend actually running ("dda"/"gdi"/fake).
+func (h *Host) currentCaptureBackend() string {
+	h.srcMu.Lock()
+	defer h.srcMu.Unlock()
+	return h.captureBackend
 }
 
 func (h *Host) currentTransport() Transport {
@@ -83,7 +90,11 @@ func (h *Host) run() {
 		h.Stop()
 	}()
 
-	frameInterval := time.Duration(1000/h.cfg.FPS) * time.Millisecond
+	// cur is owned exclusively by this goroutine; updates arrive via settingsChan.
+	// h.cfg stays immutable after New.
+	cur := h.cfg
+
+	frameInterval := time.Duration(1000/cur.FPS) * time.Millisecond
 	timeoutMs := uint(frameInterval.Milliseconds() / 2)
 	if timeoutMs < 5 {
 		timeoutMs = 5
@@ -104,8 +115,10 @@ func (h *Host) run() {
 	defer h.releaseCaptureSource()
 
 	if src := h.currentSource(); src != nil {
-		src.SetCaptureCursor(h.cfg.CaptureCursor)
+		src.SetCaptureCursor(cur.CaptureCursor)
 	}
+
+	activeBackend := h.currentCaptureBackend()
 
 tickLoop:
 	for {
@@ -113,6 +126,103 @@ tickLoop:
 		case <-h.stopChan:
 			log.Printf("[gostreamhost monitor %d] stop signal received", h.cfg.MonitorIndex)
 			return
+		case newCfg := <-h.settingsChan:
+			log.Printf("[gostreamhost monitor %d] settings update: fps %d->%d, resolution %s->%s, resize %s->%s, perf %s->%s, capture %s->%s, cursor %v->%v, h264 %v->%v, encoder %s->%s",
+				h.cfg.MonitorIndex, cur.FPS, newCfg.FPS, cur.Resolution, newCfg.Resolution,
+				cur.ResizeMode, newCfg.ResizeMode, cur.PerformanceMode, newCfg.PerformanceMode,
+				cur.CaptureBackend, newCfg.CaptureBackend, cur.CaptureCursor, newCfg.CaptureCursor,
+				cur.H264, newCfg.H264, cur.EncoderBackend, newCfg.EncoderBackend)
+
+			if newCfg.FPS != cur.FPS {
+				frameInterval = time.Duration(1000/newCfg.FPS) * time.Millisecond
+				timeoutMs = uint(frameInterval.Milliseconds() / 2)
+				if timeoutMs < 5 {
+					timeoutMs = 5
+				}
+				ticker.Stop()
+				ticker = time.NewTicker(frameInterval)
+				log.Printf("[gostreamhost monitor %d] new frame interval: %v, timeout: %d ms", h.cfg.MonitorIndex, frameInterval, timeoutMs)
+			}
+			if newCfg.CaptureBackend != cur.CaptureBackend {
+				// Live backend switch: rebuild the capture source without
+				// touching the stream. Release the old duplication BEFORE
+				// building the new one: DuplicateOutput rejects a second
+				// duplication of the same output while the first is still
+				// alive. On failure restore the previous backend as a fresh
+				// creation; if even that fails, stop the stream honestly —
+				// the loop treats a nil source as terminal.
+				h.releaseCaptureSource()
+				newSrc, backend, err := newCaptureSourceFn(h.cfg.MonitorIndex, newCfg.CaptureBackend)
+				if err != nil {
+					log.Printf("[gostreamhost monitor %d] backend switch to %s failed (%v) — restoring %s",
+						h.cfg.MonitorIndex, newCfg.CaptureBackend, err, activeBackend)
+					newSrc, backend, err = newCaptureSourceFn(h.cfg.MonitorIndex, activeBackend)
+				}
+				if err != nil {
+					log.Printf("[gostreamhost monitor %d] capture unavailable (%v) — stopping stream", h.cfg.MonitorIndex, err)
+					h.Stop()
+					return
+				}
+				// After a failed switch restored to the previous backend,
+				// cur.CaptureBackend keeps the requested-but-failed value
+				// while activeBackend/h.captureBackend hold the restored
+				// actual one — intentional: an identical re-push then
+				// compares equal and must not retry the failed switch.
+				h.srcMu.Lock()
+				h.src = newSrc
+				h.captureBackend = backend // truthful for external readers
+				h.srcMu.Unlock()
+				if !h.running.Load() {
+					// Stop landed while the new source was being built;
+					// the exit release below disposes of it instead of a
+					// dead stream keeping it installed forever.
+					log.Printf("[gostreamhost monitor %d] stopped during backend switch — releasing fresh %s source", h.cfg.MonitorIndex, backend)
+					return
+				}
+				activeBackend = backend
+				h.mu.Lock()
+				oldW, oldH := h.width, h.height
+				h.mu.Unlock()
+				if w, hgt, serr := newSrc.GetSize(); serr == nil && (w != oldW || hgt != oldH) {
+					h.mu.Lock()
+					h.width, h.height, h.stride = w, hgt, w*4
+					h.mu.Unlock()
+					h.buffer = make([]byte, w*hgt*4)
+					log.Printf("[gostreamhost monitor %d] capture size changed: %dx%d", h.cfg.MonitorIndex, w, hgt)
+				}
+				log.Printf("[gostreamhost monitor %d] capture backend switched: %s", h.cfg.MonitorIndex, backend)
+			}
+			if newCfg.CaptureCursor != cur.CaptureCursor || newCfg.CaptureBackend != cur.CaptureBackend {
+				// a fresh source starts with cursor capture off
+				if src := h.currentSource(); src != nil {
+					src.SetCaptureCursor(newCfg.CaptureCursor)
+				}
+			}
+			if newCfg.H264 != cur.H264 {
+				// A settings flip gives the encoder pipeline a fresh chance:
+				// machines that blocked MF output once may run it after a
+				// geometry/mode change, so clear the blocked + fallback flags.
+				h.h264Blocked = false
+				h.h264Backend = ""
+				h.h264Fallback = false
+				if rs, ok := h.currentTransport().(gopResetter); ok {
+					rs.resetGOP()
+				}
+				log.Printf("[gostreamhost monitor %d] H264 %v->%v", h.cfg.MonitorIndex, cur.H264, newCfg.H264)
+			}
+			if newCfg.EncoderBackend != cur.EncoderBackend {
+				// EncoderBackend change: the explicit fresh chance that
+				// re-arms the one-shot auto fallback (A1) — a new "auto" may
+				// probe hardware again; "software"/"hardware" construct
+				// literally. h264Blocked stays: only an H264 flip lifts an
+				// honest block.
+				h.h264Fallback = false
+				log.Printf("[gostreamhost monitor %d] encoder backend %s->%s", h.cfg.MonitorIndex, cur.EncoderBackend, newCfg.EncoderBackend)
+			}
+			cur = newCfg
+			h.stats.setSettings(cur)
+			h.stats.reset()
+			continue
 		case <-ticker.C:
 			if !h.running.Load() {
 				return
@@ -124,6 +234,10 @@ tickLoop:
 				h.Stop()
 				return
 			}
+
+			h.mu.Lock()
+			srcW, srcH, srcStride := h.width, h.height, h.stride
+			h.mu.Unlock()
 
 			captureStart := time.Now()
 			var err error
@@ -158,7 +272,7 @@ tickLoop:
 				continue
 			}
 
-			expectedSize := h.width * h.height * 4
+			expectedSize := srcW * srcH * 4
 			if len(h.buffer) != expectedSize {
 				log.Printf("[gostreamhost monitor %d] buffer size mismatch: expected %d, got %d", h.cfg.MonitorIndex, expectedSize, len(h.buffer))
 				h.stats.recordError()
@@ -172,12 +286,12 @@ tickLoop:
 			}
 
 			resizedBGRA := h.buffer
-			resizedW, resizedH, resizedStride := h.width, h.height, h.stride
+			resizedW, resizedH, resizedStride := srcW, srcH, srcStride
 
-			opts := h.toCompressionOptions()
+			opts := toCompressionOptions(cur)
 
 			processStart := time.Now()
-			processedBuffer, processErr := frameproc.ProcessFrameInto(h.processed, h.buffer, h.width, h.height, h.stride, opts)
+			processedBuffer, processErr := frameproc.ProcessFrameInto(h.processed, h.buffer, srcW, srcH, srcStride, opts)
 			var frameWidth, frameHeight int
 			if processErr != nil {
 				log.Printf("[gostreamhost monitor %d] error processing frame: %v", h.cfg.MonitorIndex, processErr)
@@ -188,18 +302,18 @@ tickLoop:
 				}
 				processedBuffer = h.processed[:needed]
 				bgraToRGBAInto(processedBuffer, h.buffer)
-				frameWidth = h.width
-				frameHeight = h.height
+				frameWidth = srcW
+				frameHeight = srcH
 			} else {
 				h.processed = processedBuffer
-				targetW, targetH := frameproc.ResolveResolution(opts.Resolution, h.width, h.height)
+				targetW, targetH := frameproc.ResolveResolution(opts.Resolution, srcW, srcH)
 				if len(processedBuffer) == targetW*targetH*4 {
 					frameWidth = targetW
 					frameHeight = targetH
 				} else {
 					// Fallback: calculate from pixel count using aspect ratio
 					pixelCount := len(processedBuffer) / 4
-					aspectRatio := float64(h.width) / float64(h.height)
+					aspectRatio := float64(srcW) / float64(srcH)
 					frameHeight = int(float64(pixelCount) / aspectRatio)
 					frameHeight = int(float64(frameHeight) + 0.5) // Round
 					frameWidth = pixelCount / frameHeight
@@ -208,7 +322,7 @@ tickLoop:
 			processMs := float64(time.Since(processStart).Microseconds()) / 1000.0
 
 			// H264 encodes BGRA: swap frameproc's RGBA output back at the target size.
-			if h.cfg.H264 && !h.h264Blocked && (frameWidth != h.width || frameHeight != h.height) &&
+			if cur.H264 && !h.h264Blocked && (frameWidth != srcW || frameHeight != srcH) &&
 				len(processedBuffer) == frameWidth*frameHeight*4 {
 				needed := frameWidth * frameHeight * 4
 				if cap(h.targetBGRA) < needed {
@@ -223,8 +337,8 @@ tickLoop:
 			encodeMs := 0.0
 			h264Backend := ""
 			h264Mode := false
-			if h.cfg.H264 {
-				batch, encodeMs, h264Backend = h.h264Encode(resizedBGRA, resizedW, resizedH, resizedStride, frameCounter, h.cfg.FPS, h.cfg.EncoderBackend)
+			if cur.H264 {
+				batch, encodeMs, h264Backend = h.h264Encode(resizedBGRA, resizedW, resizedH, resizedStride, frameCounter, cur.FPS, cur.EncoderBackend)
 				h264Mode = h264Backend != "" && h264Backend != "blocked"
 			}
 
