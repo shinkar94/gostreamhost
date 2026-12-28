@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## Unreleased (planned v0.3.0; local only; tag and push await owner go-ahead)
+## v0.3.0 (2026-12-28)
 
 ### Added
 
@@ -18,9 +18,11 @@ All notable changes to this project are documented in this file.
 
 - `Start` writes the capture geometry (`width`/`height`/`stride`/`buffer`)
   under the host mutex; the write previously sat between `srcMu` and `mu`,
-  the only geometry write outside `h.mu` (racy in theory against a
-  concurrent `Dims()` while `Start` is still in flight; the buffer
-  allocation itself stays outside the lock — it touches locals only).
+  the only `width`/`height`/`stride` write outside `h.mu` (racy in theory
+  against a concurrent `Dims()` while `Start` is still in flight; the buffer
+  allocation itself stays outside the lock — it touches locals only, and the
+  pre-existing same-goroutine `buffer` write in the backend-switch path is
+  not part of the `Dims()`-synchronized pair and is unchanged).
 
 ## v0.2.0 (2026-12-27)
 
