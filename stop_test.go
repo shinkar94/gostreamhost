@@ -221,8 +221,8 @@ func TestStartAfterStopRejected(t *testing.T) {
 	tr := &fakeTransport{clients: 1}
 	h := startFakeHost(t, Config{}, newFakeCapture(), tr, &fakeEncoderFactory{})
 	h.Stop()
-	if err := h.Start(); !errors.Is(err, errHostAlreadyStopped) {
-		t.Fatalf("Start after Stop = %v, want errHostAlreadyStopped", err)
+	if err := h.Start(); !errors.Is(err, ErrHostAlreadyStopped) {
+		t.Fatalf("Start after Stop = %v, want ErrHostAlreadyStopped", err)
 	}
 }
 

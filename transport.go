@@ -62,7 +62,7 @@ func selectTransport(name string) (string, error) {
 	case "", "auto", "ws":
 		return "ws", nil
 	case "webrtc", "wt":
-		return "", fmt.Errorf("%w: %q", errTransportNotSupported, name)
+		return "", fmt.Errorf("%w: %q", ErrTransportNotSupported, name)
 	default:
 		return "", fmt.Errorf("transport must be one of %v, got %q", []string{"auto", "ws", "webrtc", "wt"}, name)
 	}

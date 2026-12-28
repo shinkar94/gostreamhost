@@ -104,13 +104,13 @@ type audioHub struct {
 	lastSilence atomic.Bool   // last packet was keep-alive silence
 }
 
-// StartAudio starts the machine-wide loopback session and its pump; double-start returns errAudioAlreadyRunning.
+// StartAudio starts the machine-wide loopback session and its pump; double-start returns ErrAudioAlreadyRunning.
 func (h *Host) StartAudio(cfg AudioConfig) error {
 	h.audio.mu.Lock()
 	defer h.audio.mu.Unlock()
 
 	if h.audio.source != nil {
-		return errAudioAlreadyRunning
+		return ErrAudioAlreadyRunning
 	}
 
 	src, err := newAudioSourceFn(cfg)
@@ -231,4 +231,4 @@ func (h *Host) AudioStats() AudioStatsSnapshot {
 	return snap
 }
 
-var errAudioAlreadyRunning = errors.New("gostreamhost: audio session is already running")
+var ErrAudioAlreadyRunning = errors.New("gostreamhost: audio session is already running")

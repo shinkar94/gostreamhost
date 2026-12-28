@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented in this file.
 
+## Unreleased (planned v0.3.0; local only; tag and push await owner go-ahead)
+
+### Added
+
+- Exported error sentinels for `errors.Is` consumers: `ErrHostNotRunning`,
+  `ErrHostAlreadyStopped`, `ErrSettingsPending`, `ErrSettingsFixedField`,
+  `ErrTransportNotSupported`, `ErrAudioAlreadyRunning`. Message texts are
+  byte-identical to the previous internal errors (pinned by tests). The
+  fixed-field error, previously a message fragment joined with `%s`, is a
+  real sentinel now and `UpdateSettings` wraps it with `%w`, so `errors.Is`
+  resolves through the formatted path too.
+
+### Fixed
+
+- `Start` writes the capture geometry (`width`/`height`/`stride`/`buffer`)
+  under the host mutex; the write previously sat between `srcMu` and `mu`,
+  the only geometry write outside `h.mu` (racy in theory against a
+  concurrent `Dims()` while `Start` is still in flight; the buffer
+  allocation itself stays outside the lock — it touches locals only).
+
 ## v0.2.0 (2026-12-27)
 
 ### Added

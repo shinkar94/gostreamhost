@@ -104,8 +104,8 @@ func TestTransportSelector(t *testing.T) {
 	}
 	for _, name := range []string{"webrtc", "wt"} {
 		_, err := selectTransport(name)
-		if !errors.Is(err, errTransportNotSupported) {
-			t.Fatalf("selectTransport(%q) error = %v, want errTransportNotSupported", name, err)
+		if !errors.Is(err, ErrTransportNotSupported) {
+			t.Fatalf("selectTransport(%q) error = %v, want ErrTransportNotSupported", name, err)
 		}
 		if !strings.Contains(err.Error(), "not supported in v0.1.0") {
 			t.Errorf("selectTransport(%q) error = %q, want honest v0.1.0 message", name, err)

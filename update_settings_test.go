@@ -36,8 +36,8 @@ func TestUpdateSettingsValidationBeforeStateChange(t *testing.T) {
 	if err := h.UpdateSettings(Config{Transport: "webrtc"}); err == nil || !strings.Contains(err.Error(), "not supported") {
 		t.Fatalf("transport webrtc = %v, want the not-supported error", err)
 	}
-	if err := h.UpdateSettings(Config{MonitorIndex: 1}); err == nil || !strings.Contains(err.Error(), errSettingsFixedField) {
-		t.Fatalf("monitorIndex 1 = %v, want the fixed-field error", err)
+	if err := h.UpdateSettings(Config{MonitorIndex: 1}); err == nil || !errors.Is(err, ErrSettingsFixedField) {
+		t.Fatalf("monitorIndex 1 = %v, want the ErrSettingsFixedField error", err)
 	}
 }
 
@@ -47,8 +47,8 @@ func TestUpdateSettingsNotRunningAndStopped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if err := h.UpdateSettings(Config{}); !errors.Is(err, errHostNotRunning) {
-		t.Fatalf("update on a never-started host = %v, want errHostNotRunning", err)
+	if err := h.UpdateSettings(Config{}); !errors.Is(err, ErrHostNotRunning) {
+		t.Fatalf("update on a never-started host = %v, want ErrHostNotRunning", err)
 	}
 	w, hgt := h.Dims()
 	if w != 0 || hgt != 0 {
@@ -57,13 +57,13 @@ func TestUpdateSettingsNotRunningAndStopped(t *testing.T) {
 
 	hs := startFakeHost(t, Config{}, newFakeCapture(), &fakeTransport{clients: 1}, &fakeEncoderFactory{})
 	hs.Stop()
-	if err := hs.UpdateSettings(Config{}); !errors.Is(err, errHostAlreadyStopped) {
-		t.Fatalf("update after Stop = %v, want errHostAlreadyStopped", err)
+	if err := hs.UpdateSettings(Config{}); !errors.Is(err, ErrHostAlreadyStopped) {
+		t.Fatalf("update after Stop = %v, want ErrHostAlreadyStopped", err)
 	}
 }
 
 // TestUpdateSettingsPendingFull: one update may wait in the queue; a second
-// while the loop cannot consume returns errSettingsPending. The gated
+// while the loop cannot consume returns ErrSettingsPending. The gated
 // transport parks the loop inside Send, making the queue state deterministic.
 func TestUpdateSettingsPendingFull(t *testing.T) {
 	fc := newFakeCapture()
@@ -80,8 +80,8 @@ func TestUpdateSettingsPendingFull(t *testing.T) {
 	if err := h.UpdateSettings(Config{FPS: 30, Resolution: "original"}); err != nil {
 		t.Fatalf("first update: %v", err)
 	}
-	if err := h.UpdateSettings(Config{FPS: 45, Resolution: "original"}); !errors.Is(err, errSettingsPending) {
-		t.Fatalf("second update = %v, want errSettingsPending", err)
+	if err := h.UpdateSettings(Config{FPS: 45, Resolution: "original"}); !errors.Is(err, ErrSettingsPending) {
+		t.Fatalf("second update = %v, want ErrSettingsPending", err)
 	}
 
 	gt.open()
@@ -112,8 +112,8 @@ func TestUpdateSettingsEqualFastPath(t *testing.T) {
 	if err := h.UpdateSettings(Config{FPS: 30, Resolution: "original"}); err != nil {
 		t.Fatalf("different update after the equal no-op: %v (the equal push must not queue)", err)
 	}
-	if err := h.UpdateSettings(Config{FPS: 45, Resolution: "original"}); !errors.Is(err, errSettingsPending) {
-		t.Fatalf("third update = %v, want errSettingsPending (queue holds the FPS 30 push)", err)
+	if err := h.UpdateSettings(Config{FPS: 45, Resolution: "original"}); !errors.Is(err, ErrSettingsPending) {
+		t.Fatalf("third update = %v, want ErrSettingsPending (queue holds the FPS 30 push)", err)
 	}
 	gt.open()
 	waitFor(t, 5*time.Second, func() bool { return h.Stats().Settings.FPS == 30 }, "queued update applied")
@@ -233,8 +233,8 @@ func TestUpdateSettingsBackendSwitchBothFailStops(t *testing.T) {
 	if n := fcA.releases.Load(); n != 1 {
 		t.Fatalf("old source releases = %d, want exactly 1", n)
 	}
-	if err := h.UpdateSettings(Config{}); !errors.Is(err, errHostAlreadyStopped) {
-		t.Fatalf("update after the honest stop = %v, want errHostAlreadyStopped", err)
+	if err := h.UpdateSettings(Config{}); !errors.Is(err, ErrHostAlreadyStopped) {
+		t.Fatalf("update after the honest stop = %v, want ErrHostAlreadyStopped", err)
 	}
 }
 

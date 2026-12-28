@@ -32,25 +32,27 @@ type Config struct {
 }
 
 var (
-	allowedResolutions       = []string{"original", "320p", "420p", "720p", "1080p"}
-	allowedResizeModes       = []string{"nearest", "bilinear", "box"}
-	allowedPerformanceModes  = []string{"saving", "performance"}
-	allowedCaptureBackends   = []string{"auto", "dda", "gdi"}
-	allowedEncoderBackends   = []string{"", "software", "auto", "hardware"}
-	allowedTransports        = []string{"", "auto", "ws", "webrtc", "wt"}
-	defaultStreamFPS         = 15
-	defaultStreamResolution  = "1080p"
-	defaultStreamResizeMode  = "nearest"
-	defaultStreamPerfMode    = "saving"
-	defaultStreamCapture     = "auto"
-	defaultStreamEncoderBkd  = "auto"
-	defaultStreamTransport   = "auto"
-	errHostAlreadyRunning    = errors.New("gostreamhost: host is already running")
-	errHostAlreadyStopped    = errors.New("gostreamhost: host is already stopped (one Start per Host lifetime)")
-	errHostNotRunning        = errors.New("gostreamhost: host is not running")
-	errSettingsPending       = errors.New("gostreamhost: a previous settings update is still pending")
-	errTransportNotSupported = errors.New("gostreamhost: transport is not supported in v0.1.0 (ws only)")
-	errSettingsFixedField    = "monitorIndex/transport are fixed per Host in v0.1.0; create a new Host"
+	allowedResolutions      = []string{"original", "320p", "420p", "720p", "1080p"}
+	allowedResizeModes      = []string{"nearest", "bilinear", "box"}
+	allowedPerformanceModes = []string{"saving", "performance"}
+	allowedCaptureBackends  = []string{"auto", "dda", "gdi"}
+	allowedEncoderBackends  = []string{"", "software", "auto", "hardware"}
+	allowedTransports       = []string{"", "auto", "ws", "webrtc", "wt"}
+	defaultStreamFPS        = 15
+	defaultStreamResolution = "1080p"
+	defaultStreamResizeMode = "nearest"
+	defaultStreamPerfMode   = "saving"
+	defaultStreamCapture    = "auto"
+	defaultStreamEncoderBkd = "auto"
+	defaultStreamTransport  = "auto"
+	errHostAlreadyRunning   = errors.New("gostreamhost: host is already running")
+	// Exported sentinels: consumers match them with errors.Is; the message
+	// texts are pinned byte-for-byte by TestSentinelMessageTexts.
+	ErrHostAlreadyStopped    = errors.New("gostreamhost: host is already stopped (one Start per Host lifetime)")
+	ErrHostNotRunning        = errors.New("gostreamhost: host is not running")
+	ErrSettingsFixedField    = errors.New("monitorIndex/transport are fixed per Host in v0.1.0; create a new Host")
+	ErrSettingsPending       = errors.New("gostreamhost: a previous settings update is still pending")
+	ErrTransportNotSupported = errors.New("gostreamhost: transport is not supported in v0.1.0 (ws only)")
 )
 
 func normalizeConfig(cfg Config) (Config, error) {
@@ -166,7 +168,7 @@ func (h *Host) Start() error {
 	}
 	if h.stopped.Load() {
 		h.running.Store(false)
-		return errHostAlreadyStopped
+		return ErrHostAlreadyStopped
 	}
 
 	src, backend, err := newCaptureSourceFn(h.cfg.MonitorIndex, h.cfg.CaptureBackend)
@@ -259,25 +261,25 @@ func (h *Host) ServeWS(w http.ResponseWriter, r *http.Request) {
 // H264 and EncoderBackend apply live; MonitorIndex and Transport are fixed
 // per Host. The config is validated like New before any state change, an
 // equal config is a no-op, and one update may wait in the queue while a
-// previous one is still being applied (errSettingsPending).
+// previous one is still being applied (ErrSettingsPending).
 func (h *Host) UpdateSettings(cfg Config) error {
 	cfg, err := normalizeConfig(cfg)
 	if err != nil {
 		return err
 	}
 	if cfg.MonitorIndex != h.cfg.MonitorIndex {
-		return fmt.Errorf("monitorIndex %d does not match the host monitor %d: %s", cfg.MonitorIndex, h.cfg.MonitorIndex, errSettingsFixedField)
+		return fmt.Errorf("monitorIndex %d does not match the host monitor %d: %w", cfg.MonitorIndex, h.cfg.MonitorIndex, ErrSettingsFixedField)
 	}
 	wantTransport, _ := selectTransport(h.cfg.Transport)
 	gotTransport, _ := selectTransport(cfg.Transport)
 	if wantTransport != gotTransport {
-		return fmt.Errorf("transport %q does not match the host transport %q: %s", cfg.Transport, h.cfg.Transport, errSettingsFixedField)
+		return fmt.Errorf("transport %q does not match the host transport %q: %w", cfg.Transport, h.cfg.Transport, ErrSettingsFixedField)
 	}
 	if h.stopped.Load() {
-		return errHostAlreadyStopped
+		return ErrHostAlreadyStopped
 	}
 	if !h.running.Load() {
-		return errHostNotRunning
+		return ErrHostNotRunning
 	}
 	if h.stats.currentSettings() == cfg {
 		return nil
@@ -287,13 +289,13 @@ func (h *Host) UpdateSettings(cfg Config) error {
 	sc := h.settingsChan
 	h.mu.Unlock()
 	if sc == nil {
-		return errHostNotRunning
+		return ErrHostNotRunning
 	}
 	select {
 	case sc <- cfg:
 		return nil
 	default:
-		return errSettingsPending
+		return ErrSettingsPending
 	}
 }
 

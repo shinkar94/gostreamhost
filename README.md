@@ -76,12 +76,27 @@ source released first and the previous backend restored on failure),
 `CaptureCursor`, `H264` (a flip clears an honest encoder block and resets
 the GOP replay ring), `EncoderBackend` (re-arms the one-shot auto
 fallback; a block is only lifted by an H264 flip). **Start-only** fields:
-`MonitorIndex` and `Transport` — a mismatch returns a named error; create
-a new Host instead. An equal config is a no-op; one update may wait in the
-queue while a previous one is still being applied, a further push returns
-`errSettingsPending`. Updates on a never-started host return
-`errHostNotRunning`, after `Stop` the existing `errHostAlreadyStopped`.
-`Dims()` reports the current capture geometry (width, height).
+`MonitorIndex` and `Transport` — a mismatch returns
+`ErrSettingsFixedField`; create a new Host instead. An equal config is a
+no-op; one update may wait in the queue while a previous one is still
+being applied, a further push returns `ErrSettingsPending`. Updates on a
+never-started host return `ErrHostNotRunning`, after `Stop` the existing
+`ErrHostAlreadyStopped`. `Dims()` reports the current capture geometry
+(width, height).
+
+## Error sentinels
+
+Consumers match facade failures with `errors.Is`; the message texts are
+pinned byte-for-byte by the test suite.
+
+| Sentinel | Return path |
+|----------|-------------|
+| `ErrHostNotRunning` | `UpdateSettings` on a host that never started |
+| `ErrHostAlreadyStopped` | `Start`/`UpdateSettings` after `Stop` (one Start per Host lifetime) |
+| `ErrSettingsPending` | a further `UpdateSettings` push while a previous one is still pending |
+| `ErrSettingsFixedField` | a `MonitorIndex`/`Transport` mismatch in `UpdateSettings` |
+| `ErrTransportNotSupported` | `New`/`UpdateSettings` with `webrtc`/`wt` (wrapped `%w` with the offending name; `errors.Is` resolves through the wrap) |
+| `ErrAudioAlreadyRunning` | a second `StartAudio` while the machine-wide session is live |
 
 ## Deployment notes
 
