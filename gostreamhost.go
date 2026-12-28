@@ -194,10 +194,10 @@ func (h *Host) Start() error {
 	h.captureBackend = backend
 	h.srcMu.Unlock()
 
-	h.width, h.height, h.stride = width, height, width*4 // tightly packed: bytes per row
-	h.buffer = make([]byte, width*height*4)
-
+	buf := make([]byte, width*height*4)
 	h.mu.Lock()
+	h.width, h.height, h.stride = width, height, width*4 // tightly packed: bytes per row
+	h.buffer = buf
 	h.transport = tr
 	h.mu.Unlock()
 
